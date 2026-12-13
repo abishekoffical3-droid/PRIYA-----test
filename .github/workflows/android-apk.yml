@@ -1,0 +1,51 @@
+
+name: Build PRIYA Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "PRIYA-Android-GitHub-Actions.zip"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Extract source
+        run: |
+          mkdir -p android-source
+          unzip -q PRIYA-Android-GitHub-Actions.zip -d android-source
+
+      - name: Find Gradle project
+        id: project
+        run: |
+          WRAPPER=$(find "$GITHUB_WORKSPACE/android-source" -name gradlew -type f -print -quit)
+          if [ -z "$WRAPPER" ]; then
+            echo "::error::Gradle wrapper not found"
+            exit 1
+          fi
+          DIR=$(dirname "$WRAPPER")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          chmod +x "$WRAPPER"
+
+      - name: Build APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PRIYA-debug-APK
+          path: ${{ steps.project.outputs.dir }}/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
