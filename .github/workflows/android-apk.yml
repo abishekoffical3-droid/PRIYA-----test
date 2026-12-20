@@ -1,31 +1,43 @@
-
-name: Build PRIYA Android APK
+name: Build PRIYA 1.0.0.1 Android APKs
 
 on:
   workflow_dispatch:
   push:
+    branches:
+      - upgrade/v1.0.0.1
     paths:
       - "PRIYA-Android-GitHub-Actions.zip"
+      - "scripts/upgrade_priya.py"
       - ".github/workflows/android-apk.yml"
 
 permissions:
   contents: read
 
+concurrency:
+  group: priya-v1-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Extract source
+      - name: Extract Android source
         run: |
           mkdir -p android-source
           unzip -q PRIYA-Android-GitHub-Actions.zip -d android-source
+          python3 scripts/upgrade_priya.py android-source
 
       - name: Find Gradle project
         id: project
@@ -36,16 +48,19 @@ jobs:
             exit 1
           fi
           DIR=$(dirname "$WRAPPER")
-          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
           chmod +x "$WRAPPER"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
-      - name: Build APK
+      - name: Run unit tests and build both APK variants
         working-directory: ${{ steps.project.outputs.dir }}
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew testGithubDebugUnitTest testPlayDebugUnitTest assembleGithubDebug assemblePlayDebug --stacktrace
 
-      - name: Upload APK
+      - name: Upload versioned APKs
         uses: actions/upload-artifact@v4
         with:
-          name: PRIYA-debug-APK
-          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/**/*.apk
+          name: PRIYA-v1.0.0.1-Android-APKs
+          path: |
+            ${{ steps.project.outputs.dir }}/app/build/outputs/apk/github/debug/*.apk
+            ${{ steps.project.outputs.dir }}/app/build/outputs/apk/play/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
