@@ -1,0 +1,79 @@
+name: PRIYA Android + Jarvis Integration CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/jarvis-android-integration
+    paths:
+      - "PRIYA-Android-GitHub-Actions.zip"
+      - ".github/workflows/priya-jarvis-android.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: priya-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inspect-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Extract Android source
+        run: |
+          mkdir -p android-source
+          unzip -q PRIYA-Android-GitHub-Actions.zip -d android-source
+          echo "=== Source file inventory ==="
+          find android-source -maxdepth 5 -type f | sort | head -500
+          echo "=== Gradle project files ==="
+          find android-source -type f \( -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'gradle.properties' -o -name 'AndroidManifest.xml' \) -print
+
+      - name: Locate Gradle project
+        id: project
+        shell: bash
+        run: |
+          WRAPPER="$(find "$GITHUB_WORKSPACE/android-source" -name gradlew -type f -print -quit)"
+          if [ -z "$WRAPPER" ]; then
+            echo "::error::Gradle wrapper not found in uploaded Android source."
+            exit 1
+          fi
+          DIR="$(dirname "$WRAPPER")"
+          chmod +x "$WRAPPER"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Gradle project root: $DIR"
+
+      - name: Build debug APKs
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload installable debug APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: PRIYA-JARVIS-Android-debug
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Package source for architecture review
+        run: |
+          cd android-source
+          zip -qr ../priya-source-inspection.zip .
+      
+      - name: Upload source snapshot for architecture review
+        uses: actions/upload-artifact@v4
+        with:
+          name: PRIYA-source-inspection
+          path: priya-source-inspection.zip
+          if-no-files-found: error
+          retention-days: 3
