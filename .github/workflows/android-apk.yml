@@ -55,11 +55,36 @@ jobs:
       - name: Run unit tests
         id: unit_tests
         working-directory: ${{ steps.project.outputs.dir }}
-        run: ./gradlew testGithubDebugUnitTest testPlayDebugUnitTest --stacktrace
+        run: |
+          # Maven Central can temporarily rate-limit GitHub-hosted runners (HTTP 429).
+          # Retry the same test task with backoff; never bypass a real test failure.
+          for attempt in 1 2 3 4; do
+            echo "Unit-test attempt $attempt/4"
+            if ./gradlew --no-daemon --max-workers=2 testGithubDebugUnitTest testPlayDebugUnitTest --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "::error::Unit tests still failed after 4 attempts."
+              exit 1
+            fi
+            sleep $((attempt * 30))
+          done
 
       - name: Build both APK variants
         working-directory: ${{ steps.project.outputs.dir }}
-        run: ./gradlew assembleGithubDebug assemblePlayDebug --stacktrace
+        run: |
+          # Retry transient dependency-repository throttling during APK assembly.
+          for attempt in 1 2 3 4; do
+            echo "APK build attempt $attempt/4"
+            if ./gradlew --no-daemon --max-workers=2 assembleGithubDebug assemblePlayDebug --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "::error::APK assembly still failed after 4 attempts."
+              exit 1
+            fi
+            sleep $((attempt * 30))
+          done
 
       - name: Upload versioned APKs
         uses: actions/upload-artifact@v4
