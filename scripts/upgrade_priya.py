@@ -93,6 +93,12 @@ object Ads {
 }
 """)
 
+# Keep the UPI support-link test aligned with the current PRIYA branding.
+p = project / "app/src/test/java/app/shilex/android/ui/SupportTest.kt"
+if p.exists():
+    test_source = read(p).replace("Support%20JARVIS", "Support%20PRIYA")
+    write(p, test_source)
+
 # Document the scope of this checkpoint honestly.
 p = project / "PRIYA_UPGRADE_NOTES.md"
 s = read(p)
