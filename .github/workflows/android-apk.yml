@@ -9,6 +9,7 @@ on:
       - "PRIYA-Android-GitHub-Actions.zip"
       - "scripts/upgrade_priya.py"
       - ".github/workflows/android-apk.yml"
+      - ".github/workflows/priya-release.yml"
 
 permissions:
   contents: read
@@ -51,9 +52,8 @@ jobs:
           chmod +x "$WRAPPER"
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
-      - name: Run unit tests (reported separately from APK build)
+      - name: Run unit tests
         id: unit_tests
-        continue-on-error: true
         working-directory: ${{ steps.project.outputs.dir }}
         run: ./gradlew testGithubDebugUnitTest testPlayDebugUnitTest --stacktrace
 
@@ -71,12 +71,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Report unit test status
-        if: always()
-        run: |
-          if [ "${{ steps.unit_tests.outcome }}" = "failure" ]; then
-            echo "::warning::APK build is independent of the existing failing unit test. See the unit-test step for details."
-            echo "Unit tests: FAILED (APK build was still attempted)." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Unit tests: ${{ steps.unit_tests.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-          fi
