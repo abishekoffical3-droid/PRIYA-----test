@@ -120,3 +120,15 @@ A feature is complete only when:
 - Root access, hidden APIs, permission bypasses, covert screen recording, or silent surveillance.
 - Guaranteed control of every third-party app or protected Android setting.
 - Unattended sending of arbitrary messages to every messaging app.
+
+
+## M7 — PRIYA TouchLink (two-phone proximity sharing)
+
+Goal: when PRIYA is open on two nearby Android phones, show a polished, synchronized pairing animation and let both users explicitly approve a share.
+
+- Discovery/transport: evaluate Google Nearby Connections first (BLE/Wi-Fi aware transport where supported); use NFC only as an optional tap/intent signal, not as the sole cross-device transport.
+- UX: both phones show an animated pulse/ring, particles and connection beam; haptic feedback is optional and user-controlled. Show peer identity and requested content before transfer.
+- Consent: no automatic transfer. Both sides approve the session and each item; show progress, cancel, and completion states. Never expose contacts/files without explicit selection.
+- Reliability: foreground-only first release, runtime permissions, Bluetooth/Wi-Fi state handling, timeout/retry, duplicate-peer handling, and graceful fallback to QR/manual pairing.
+- Acceptance: test on at least two physical Android devices from different vendors/API levels; verify discovery, secure connection, decline/cancel, interrupted transfer, retry, and no transfer without dual consent.
+- NFC limitation: physical back-to-back contact is not a reliable universal trigger on all Android devices. Do not claim it works on every phone; use supported proximity discovery and provide an explicit on-screen fallback.
