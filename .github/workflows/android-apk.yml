@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: priya-v1-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
