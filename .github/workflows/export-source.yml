@@ -1,10 +1,9 @@
 name: Export PRIYA source for review
 on:
-  push:
+  pull_request:
     branches:
-      - audit/priya-source-review
-    paths:
-      - ".github/workflows/export-source.yml"
+      - upgrade/v1.0.0.1
+    types: [opened, synchronize, reopened]
 permissions:
   contents: read
 jobs:
