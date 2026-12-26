@@ -1,0 +1,24 @@
+name: Export PRIYA source for review
+on:
+  pull_request:
+    branches:
+      - upgrade/v1.0.0.1
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source
+        run: |
+          mkdir -p android-source
+          unzip -q PRIYA-Android-GitHub-Actions.zip -d android-source
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: PRIYA-source-review
+          path: android-source/
+          if-no-files-found: error
+          retention-days: 3
