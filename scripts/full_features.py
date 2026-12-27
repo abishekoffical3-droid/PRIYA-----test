@@ -243,4 +243,26 @@ if "Hey Priya foreground wake listener" not in s:
     s += "\n- Added an explicit opt-in Hey Priya foreground wake listener with a persistent stop notification. Android speech recognition availability, battery policy, and microphone permission affect reliability; no hidden recording.\n- Added a social caption composer that opens Android's share chooser; each social network still owns final preview and publish approval.\n"
 write(rel, s)
 
+
+# Keep the wake phrase regression test aligned with the PRIYA product name.
+test_rel = "app/src/test/java/app/shilex/android/wake/WakePhraseTest.kt"
+write(test_rel, """package app.shilex.android.wake
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WakePhraseTest {
+    @Test
+    fun onlyTheNameIsNotARequest() {
+        assertTrue(WakePhrase.onlyThePhrase("hey Priya"))
+        assertTrue(WakePhrase.onlyThePhrase("Hey Priya, go back"))
+        assertTrue(WakePhrase.onlyThePhrase("okay Priya"))
+        assertFalse(WakePhrase.onlyThePhrase("Priya"))
+        assertFalse(WakePhrase.onlyThePhrase("Priya go back"))
+        assertFalse(WakePhrase.onlyThePhrase("hello there"))
+    }
+}
+""")
+
 print("Applied PRIYA wake-word and social-share features.")
