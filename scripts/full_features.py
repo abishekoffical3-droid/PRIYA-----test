@@ -106,8 +106,8 @@ class WakeWordService : Service(), RecognitionListener {
             triggered = true
             recognizer?.cancel()
             Settings(this).wakeWordEnabled = false
-            VoiceSession.get(application as android.app.Application).start()
             stopSelf()
+            Handler(mainLooper).postDelayed({ VoiceSession.get(application as android.app.Application).start() }, 500L)
         }
     }
     override fun onError(error: Int) {
