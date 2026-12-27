@@ -33,7 +33,7 @@ object WakePhrase {
     const val PHRASE = "Hey Priya"
     fun matches(text: String): Boolean {
         val clean = text.lowercase().replace(Regex("[^a-z ]"), " ").replace(Regex("\\\\s+"), " ").trim()
-        return clean.contains("hey priya") || clean == "priya" || clean.startsWith("okay priya")
+        return clean.contains("hey priya") || clean.startsWith("okay priya")
     }
     fun onlyThePhrase(text: String): Boolean = matches(text)
 }
