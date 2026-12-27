@@ -164,19 +164,23 @@ write(rel, s)
 
 rel = "app/src/main/java/app/shilex/android/ui/VoiceControlSection.kt"
 s = read(rel)
-if "WakeWordService" not in s:
-    s = s.replace("import app.shilex.android.data.Settings\n", "import app.shilex.android.data.Settings\nimport app.shilex.android.wake.WakeWordService\n")
-    required_imports = [
-        "import android.Manifest",
-        "import android.content.pm.PackageManager",
-        "import androidx.activity.compose.rememberLauncherForActivityResult",
-        "import androidx.activity.result.contract.ActivityResultContracts",
-        "import androidx.core.content.ContextCompat",
-    ]
-    package_line = "package app.shilex.android.ui"
-    if all(imp not in s for imp in required_imports):
-        s = s.replace(package_line, package_line + "\\n\\n" + "\\n".join(required_imports), 1)
-    s = s.replace('''    var networkOn by remember { mutableStateOf(settings.networkSpeech) }
+required_imports = [
+    "import android.Manifest",
+    "import android.content.pm.PackageManager",
+    "import androidx.activity.compose.rememberLauncherForActivityResult",
+    "import androidx.activity.result.contract.ActivityResultContracts",
+    "import androidx.core.content.ContextCompat",
+    "import app.shilex.android.wake.WakeWordService",
+]
+package_line = "package app.shilex.android.ui"
+nl = chr(10)
+if package_line not in s:
+    raise SystemExit("Expected package declaration missing in VoiceControlSection.kt")
+for imp in required_imports:
+    if imp not in s:
+        s = s.replace(package_line, package_line + nl + imp, 1)
+        package_line = package_line + nl + imp
+s = s.replace('''    var networkOn by remember { mutableStateOf(settings.networkSpeech) }
     Section("Voice control") {''', '''    var networkOn by remember { mutableStateOf(settings.networkSpeech) }
     var wakeOn by remember { mutableStateOf(settings.wakeWordEnabled) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
