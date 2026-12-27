@@ -166,15 +166,16 @@ rel = "app/src/main/java/app/shilex/android/ui/VoiceControlSection.kt"
 s = read(rel)
 if "WakeWordService" not in s:
     s = s.replace("import app.shilex.android.data.Settings\n", "import app.shilex.android.data.Settings\nimport app.shilex.android.wake.WakeWordService\n")
-    for imp in [
+    required_imports = [
         "import android.Manifest",
         "import android.content.pm.PackageManager",
         "import androidx.activity.compose.rememberLauncherForActivityResult",
         "import androidx.activity.result.contract.ActivityResultContracts",
         "import androidx.core.content.ContextCompat",
-    ]:
-        if imp not in s:
-            s = s.replace("package app.shilex.android.ui\\n", "package app.shilex.android.ui\\n\\n" + imp + "\\n", 1)
+    ]
+    package_line = "package app.shilex.android.ui"
+    if all(imp not in s for imp in required_imports):
+        s = s.replace(package_line, package_line + "\\n\\n" + "\\n".join(required_imports), 1)
     s = s.replace('''    var networkOn by remember { mutableStateOf(settings.networkSpeech) }
     Section("Voice control") {''', '''    var networkOn by remember { mutableStateOf(settings.networkSpeech) }
     var wakeOn by remember { mutableStateOf(settings.wakeWordEnabled) }
