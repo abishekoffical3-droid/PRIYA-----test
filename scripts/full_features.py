@@ -436,7 +436,7 @@ class ScreenRecorderService : Service() {
             .setContentText("Saving to Movies/PRIYA").setOngoing(true).addAction(0, "Stop", stop).build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(705, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) else startForeground(705, notification)
         val code = intent.getIntExtra(RESULT_CODE, Activity.RESULT_CANCELED)
-        val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(RESULT_DATA, Intent::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(RESULT_DATA) as? Intent
+        val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(RESULT_DATA, Intent::class.java) else intent.getParcelableExtra<Intent>(RESULT_DATA)
         if (code != Activity.RESULT_OK || data == null) { stopSelf(); return START_NOT_STICKY }
         runCatching { startCapture(code, data) }.onFailure { finishRecording(); stopSelf() }
         return START_NOT_STICKY
@@ -457,7 +457,7 @@ class ScreenRecorderService : Service() {
         }
         videoUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: error("Cannot create video")
         val fd = contentResolver.openFileDescriptor(videoUri!!, "w") ?: error("Cannot open video")
-        val media = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
+        val media = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
         recorder = media
         media.setVideoSource(MediaRecorder.VideoSource.SURFACE)
         media.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -467,11 +467,11 @@ class ScreenRecorderService : Service() {
         media.setVideoEncodingBitRate(2_500_000)
         media.setOutputFile(fd.fileDescriptor)
         media.prepare()
-        virtualDisplay = projection!!.createVirtualDisplay("PRIYA recorder", width, height, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, media.surface, null, null)
-        media.start()
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() { finishRecording(); stopSelf() }
         }, android.os.Handler(mainLooper))
+        virtualDisplay = projection!!.createVirtualDisplay("PRIYA recorder", width, height, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, media.surface, null, null)
+        media.start()
     }
 
     private fun finishRecording() {
