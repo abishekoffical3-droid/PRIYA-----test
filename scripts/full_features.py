@@ -524,4 +524,184 @@ if "PRIYA App Lock" not in s:
     s += "\\n- Added opt-in PRIYA app lock through Android BiometricPrompt (enrolled fingerprint/face where supported, or device credential); no biometric samples are stored.\\n- Added user-consented MediaProjection recording, capped at 720p/24fps without microphone capture, saving to Movies/PRIYA. Android approval is required each session and performance depends on the phone.\\n"
 write(rel, s)
 
+
+# Add a draggable, animated floating Orbit. Android's explicit overlay permission is required.
+rel = "app/src/main/AndroidManifest.xml"
+s = read(rel)
+if "android.permission.SYSTEM_ALERT_WINDOW" not in s:
+    s = s.replace('    <uses-permission android:name="android.permission.INTERNET" />', '    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\n    <uses-permission android:name="android.permission.INTERNET" />')
+if ".ui.OrbitOverlayService" not in s:
+    s = s.replace('        <service android:name=".media.ScreenRecorderService"', '        <service android:name=".ui.OrbitOverlayService" android:exported="false" />\n        <service android:name=".media.ScreenRecorderService"')
+write(rel, s)
+
+write("app/src/main/java/app/shilex/android/ui/OrbitOverlayService.kt", """package app.shilex.android.ui
+
+import android.animation.ValueAnimator
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.SweepGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import app.shilex.android.MainActivity
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.abs
+
+class OrbitOverlayService : Service() {
+    private var manager: WindowManager? = null
+    private var orbit: FireOrbitView? = null
+    private lateinit var params: WindowManager.LayoutParams
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
+        if (orbit != null) return START_STICKY
+        manager = getSystemService(WINDOW_SERVICE) as WindowManager
+        val density = resources.displayMetrics.density
+        params = WindowManager.LayoutParams(
+            (76 * density).toInt(), (76 * density).toInt(),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            android.graphics.PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = (18 * density).toInt(); y = (180 * density).toInt() }
+        val view = FireOrbitView(this)
+        orbit = view
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        view.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX; downY = event.rawY
+                    startX = params.x; startY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = startX + (event.rawX - downX).toInt()
+                    params.y = startY + (event.rawY - downY).toInt()
+                    runCatching { manager?.updateViewLayout(view, params) }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (abs(event.rawX - downX) < 10 && abs(event.rawY - downY) < 10) {
+                        packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            startActivity(launch)
+                        }
+                    }
+                    true
+                }
+                else -> true
+            }
+        }
+        manager?.addView(view, params)
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        orbit?.let { runCatching { manager?.removeView(it) } }
+        orbit = null
+        manager = null
+        super.onDestroy()
+    }
+
+    private class FireOrbitView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var angle = 0f
+        private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 1900L
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener { angle = it.animatedValue as Float; invalidate() }
+            start()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val radius = width * 0.37f
+            paint.shader = null
+            paint.color = Color.argb(75, 255, 45, 20)
+            canvas.drawCircle(cx, cy, radius * 1.42f, paint)
+            paint.shader = SweepGradient(cx, cy, intArrayOf(Color.YELLOW, Color.RED, 0xFFFF6A00.toInt(), Color.MAGENTA, Color.YELLOW), null)
+            canvas.save()
+            canvas.rotate(angle, cx, cy)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = width * 0.075f
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.strokeWidth = width * 0.025f
+            canvas.drawCircle(cx, cy, radius * 1.18f, paint)
+            paint.style = Paint.Style.FILL
+            paint.shader = null
+            for (i in 0..7) {
+                val a = Math.toRadians((angle + i * 45.0))
+                val x = cx + cos(a).toFloat() * radius * 1.27f
+                val y = cy + sin(a).toFloat() * radius * 1.27f
+                paint.color = if (i % 2 == 0) Color.YELLOW else 0xFFFF4A18.toInt()
+                canvas.drawCircle(x, y, width * 0.035f, paint)
+            }
+            canvas.restore()
+            paint.color = Color.WHITE
+            paint.typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = width * 0.39f
+            canvas.drawText("P", cx, cy + paint.textSize * 0.34f, paint)
+        }
+
+        override fun onDetachedFromWindow() { animator.cancel(); super.onDetachedFromWindow() }
+    }
+}
+""")
+
+write("app/src/main/java/app/shilex/android/ui/OrbitOverlaySection.kt", """package app.shilex.android.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+
+@Composable
+fun OrbitOverlaySection() {
+    val context = LocalContext.current
+    var active by remember { mutableStateOf(false) }
+    Section("Floating Fire Orbit") {
+        Text("A draggable animated PRIYA Orbit can float above other apps. Android requires the special Display over other apps permission; turn it off here or from Android Settings.")
+        SwitchRow("Show floating Orbit", "Tap the Orbit to open PRIYA; drag it to move it.", active) { enabled ->
+            if (enabled) {
+                if (Settings.canDrawOverlays(context)) {
+                    context.startService(Intent(context, OrbitOverlayService::class.java))
+                    active = true
+                } else {
+                    android.widget.Toast.makeText(context, "Allow Display over other apps, then turn Orbit on again.", android.widget.Toast.LENGTH_LONG).show()
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)))
+                }
+            } else {
+                context.stopService(Intent(context, OrbitOverlayService::class.java))
+                active = false
+            }
+        }
+    }
+}
+""")
+
+rel = "app/src/main/java/app/shilex/android/ui/SettingsScreen.kt"
+s = read(rel)
+if "OrbitOverlaySection()" not in s:
+    s = s.replace("        SecurityMediaSection()", "        SecurityMediaSection()\n\n        OrbitOverlaySection()")
+write(rel, s)
+
 print("Applied PRIYA wake-word and social-share features.")
