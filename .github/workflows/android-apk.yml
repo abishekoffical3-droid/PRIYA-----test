@@ -4,10 +4,11 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - upgrade/v1.0.0.2
+      - upgrade/v1.0.0.1
     paths:
       - "PRIYA-Android-GitHub-Actions.zip"
       - "scripts/upgrade_priya.py"
+      - "scripts/full_features.py"
       - ".github/workflows/android-apk.yml"
       - ".github/workflows/priya-release.yml"
 
@@ -39,11 +40,12 @@ jobs:
           mkdir -p android-source
           unzip -q PRIYA-Android-GitHub-Actions.zip -d android-source
           python3 scripts/upgrade_priya.py android-source
+          python3 scripts/full_features.py
 
       - name: Publish patched source for full-feature implementation
         uses: actions/upload-artifact@v4
         with:
-          name: PRIYA-v1.0.0.2-patched-android-source
+          name: PRIYA-v1.0.0.2-full-feature-source
           path: android-source/
           if-no-files-found: error
           retention-days: 7
