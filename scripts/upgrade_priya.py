@@ -21,8 +21,8 @@ def write(path, value):
 p = app / "build.gradle.kts"
 s = read(p)
 # Version 1.0.0.2: monotonic version code and visible version label.
-s, vc = re.subn(r'versionCode\\s*=\\s*\\d+', 'versionCode = 10002', s, count=1)
-s, vn = re.subn(r'versionName\\s*=\\s*"[^"]+"', 'versionName = "1.0.0.2"', s, count=1)
+s, vc = re.subn(r'versionCode\s*=\s*\d+', 'versionCode = 10002', s, count=1)
+s, vn = re.subn(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.0.0.2"', s, count=1)
 if vc != 1 or vn != 1:
     raise SystemExit("Could not safely update Android version fields")
 s, n = re.subn(
