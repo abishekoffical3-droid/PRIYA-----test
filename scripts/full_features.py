@@ -48,6 +48,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -139,6 +140,7 @@ class WakeWordService : Service(), RecognitionListener {
         private const val NOTIFICATION_ID = 702
         private const val ACTION_STOP = "app.shilex.android.wake.STOP"
         fun enable(context: Context) {
+            check(ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { "Microphone permission is required for Hey Priya." }
             Settings(context).wakeWordEnabled = true
             ContextCompat.startForegroundService(context, Intent(context, WakeWordService::class.java))
         }
@@ -167,6 +169,9 @@ if "WakeWordService" not in s:
     s = s.replace('''    var networkOn by remember { mutableStateOf(settings.networkSpeech) }
     Section("Voice control") {''', '''    var networkOn by remember { mutableStateOf(settings.networkSpeech) }
     var wakeOn by remember { mutableStateOf(settings.wakeWordEnabled) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) runCatching { WakeWordService.enable(context); wakeOn = true }
+    }
     Section("Voice control") {
         SwitchRow(
             "Hey Priya wake word",
@@ -174,7 +179,14 @@ if "WakeWordService" not in s:
             wakeOn,
         ) {
             wakeOn = it
-            if (it) WakeWordService.enable(context) else WakeWordService.disable(context)
+            if (it) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    runCatching { WakeWordService.enable(context) }.onFailure { wakeOn = false }
+                } else {
+                    wakeOn = false
+                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            } else WakeWordService.disable(context)
         }''')
 write(rel, s)
 
