@@ -2,7 +2,7 @@
 """Add opt-in wake-word and social-share handoff features to the extracted PRIYA source."""
 from pathlib import Path
 
-root = Path(__file__).resolve().parents[1]
+root = (Path.cwd() / "android-source").resolve()
 projects = list(root.rglob("app/build.gradle.kts"))
 if len(projects) != 1:
     raise SystemExit(f"Expected one Android project, found {len(projects)}")
