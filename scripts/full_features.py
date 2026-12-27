@@ -704,4 +704,66 @@ if "OrbitOverlaySection()" not in s:
     s = s.replace("        SecurityMediaSection()", "        SecurityMediaSection()\n\n        OrbitOverlaySection()")
 write(rel, s)
 
+
+# Add an encrypted spoken-passphrase fallback (not speaker biometrics) and unlock welcome animation.
+rel = "app/src/main/java/app/shilex/android/ui/SecurityMediaSection.kt"
+s = read(rel)
+s = s.replace("import android.media.projection.MediaProjectionManager", "import android.media.projection.MediaProjectionManager\nimport android.speech.RecognizerIntent\nimport android.Manifest\nimport android.content.pm.PackageManager")
+s = s.replace("import androidx.compose.foundation.layout.Arrangement", "import androidx.compose.foundation.background\nimport androidx.compose.foundation.layout.Arrangement\nimport androidx.compose.foundation.layout.Box\nimport androidx.compose.foundation.layout.fillMaxSize")
+s = s.replace("import androidx.compose.material3.Button", "import androidx.compose.material3.Button\nimport androidx.compose.material3.OutlinedTextField")
+s = s.replace("import androidx.compose.ui.Modifier", "import androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier")
+s = s.replace("import androidx.compose.ui.unit.dp", "import androidx.compose.ui.unit.dp\nimport androidx.compose.ui.graphics.Brush\nimport androidx.compose.ui.graphics.Color\nimport androidx.compose.runtime.LaunchedEffect\nimport kotlinx.coroutines.delay\nimport app.shilex.android.data.KeyVault")
+s = s.replace("    var unlocked by remember { mutableStateOf(!enabled) }", "    var unlocked by remember { mutableStateOf(!enabled) }\n    var welcome by remember { mutableStateOf(!enabled) }\n    val vault = remember { KeyVault(context) }\n    val voicePhrase = remember { mutableStateOf(vault.read(\"priya_voice_unlock_phrase\").orEmpty()) }\n    val voiceResult = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->\n        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()\n        val expected = vault.read(\"priya_voice_unlock_phrase\").orEmpty()\n        fun clean(value: String) = value.lowercase().filter { it.isLetterOrDigit() }\n        if (expected.isNotBlank() && clean(spoken) == clean(expected)) { unlocked = true; welcome = true }\n        else android.widget.Toast.makeText(context, \"Voice phrase did not match. Try again or use device biometrics.\", android.widget.Toast.LENGTH_LONG).show()\n    }\n    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->\n        if (granted) voiceResult.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PROMPT, \"Say your PRIYA unlock phrase\"))\n    }")
+s = s.replace("            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { unlocked = true }", "            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { unlocked = true; welcome = true }")
+s = s.replace("    if (!enabled || unlocked) content() else {", """    if (!enabled || unlocked) {
+        Box(Modifier.fillMaxSize()) {
+            content()
+            if (welcome) WelcomeSplash { welcome = false }
+        }
+    } else {""")
+s = s.replace('''            Button(onClick = {
+                activity?.let {
+                    BiometricPrompt(it, ContextCompat.getMainExecutor(context), callback).authenticate(promptInfo)
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Unlock PRIYA") }
+''', '''            Button(onClick = {
+                activity?.let { BiometricPrompt(it, ContextCompat.getMainExecutor(context), callback).authenticate(promptInfo) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Unlock with fingerprint / face / PIN") }
+            if (vault.read("priya_voice_unlock_phrase").orEmpty().isNotBlank()) {
+                Button(onClick = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        voiceResult.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PROMPT, "Say your PRIYA unlock phrase"))
+                    } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }, modifier = Modifier.fillMaxWidth()) { Text("Unlock with spoken passphrase") }
+            }
+''')
+s = s.replace('''        InfoRow("Voice lock", "Ordinary speech recognition is not secure speaker identity verification; PRIYA will not pretend it is biometric authentication.")
+''', '''        var spokenPhrase by remember { mutableStateOf(KeyVault(context).read("priya_voice_unlock_phrase").orEmpty()) }
+        OutlinedTextField(value = spokenPhrase, onValueChange = { spokenPhrase = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Spoken unlock phrase (optional)") }, supportingText = { Text("Use 8+ characters. This is a spoken passphrase, not speaker recognition; someone who knows or records it may replay it. Keep biometrics enabled for stronger protection.") })
+        Button(onClick = {
+            if (spokenPhrase.trim().length >= 8) {
+                KeyVault(context).write("priya_voice_unlock_phrase", spokenPhrase.trim())
+                android.widget.Toast.makeText(context, "Spoken passphrase saved encrypted on this phone.", android.widget.Toast.LENGTH_SHORT).show()
+            } else android.widget.Toast.makeText(context, "Use at least 8 characters.", android.widget.Toast.LENGTH_SHORT).show()
+        }, modifier = Modifier.fillMaxWidth()) { Text("Save spoken passphrase") }
+''')
+s += """
+
+@Composable
+private fun WelcomeSplash(onFinished: () -> Unit) {
+    LaunchedEffect(Unit) { delay(2600); onFinished() }
+    Box(
+        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF64101D), Color(0xFF10040A), Color.Black))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Text("WELCOME TO MY BOSS", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+            Text("I AM READY FOR YOUR TASK", style = MaterialTheme.typography.titleMedium, color = Color(0xFFFFA1AE))
+            Text("PRIYA", style = MaterialTheme.typography.displayLarge, color = Color.White)
+        }
+    }
+}
+"""
+write(rel, s)
+
 print("Applied PRIYA wake-word and social-share features.")
