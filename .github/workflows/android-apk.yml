@@ -40,6 +40,14 @@ jobs:
           unzip -q PRIYA-Android-GitHub-Actions.zip -d android-source
           python3 scripts/upgrade_priya.py android-source
 
+      - name: Publish patched source for full-feature implementation
+        uses: actions/upload-artifact@v4
+        with:
+          name: PRIYA-v1.0.0.1-patched-android-source
+          path: android-source/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Find Gradle project
         id: project
         run: |
