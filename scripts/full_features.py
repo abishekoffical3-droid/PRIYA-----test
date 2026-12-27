@@ -32,7 +32,7 @@ write("app/src/main/java/app/shilex/android/wake/WakePhrase.kt", '''package app.
 object WakePhrase {
     const val PHRASE = "Hey Priya"
     fun matches(text: String): Boolean {
-        val clean = text.lowercase().replace(Regex("[^a-z ]"), " ").replace(Regex("\\s+"), " ").trim()
+        val clean = text.lowercase().replace(Regex("[^a-z ]"), " ").replace(Regex("\\\\s+"), " ").trim()
         return clean.contains("hey priya") || clean == "priya" || clean.startsWith("okay priya")
     }
     fun onlyThePhrase(text: String): Boolean = matches(text)
@@ -166,6 +166,15 @@ rel = "app/src/main/java/app/shilex/android/ui/VoiceControlSection.kt"
 s = read(rel)
 if "WakeWordService" not in s:
     s = s.replace("import app.shilex.android.data.Settings\n", "import app.shilex.android.data.Settings\nimport app.shilex.android.wake.WakeWordService\n")
+    for imp in [
+        "import android.Manifest",
+        "import android.content.pm.PackageManager",
+        "import androidx.activity.compose.rememberLauncherForActivityResult",
+        "import androidx.activity.result.contract.ActivityResultContracts",
+        "import androidx.core.content.ContextCompat",
+    ]:
+        if imp not in s:
+            s = s.replace("package app.shilex.android.ui\\n", "package app.shilex.android.ui\\n\\n" + imp + "\\n", 1)
     s = s.replace('''    var networkOn by remember { mutableStateOf(settings.networkSpeech) }
     Section("Voice control") {''', '''    var networkOn by remember { mutableStateOf(settings.networkSpeech) }
     var wakeOn by remember { mutableStateOf(settings.wakeWordEnabled) }
