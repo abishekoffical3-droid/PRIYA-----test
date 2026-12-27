@@ -265,4 +265,263 @@ class WakePhraseTest {
 }
 """)
 
+
+# Add opt-in Android biometric app-lock and a consent-gated screen recorder.
+rel = "app/src/main/java/app/shilex/android/data/Settings.kt"
+s = read(rel)
+if "var appLockEnabled" not in s:
+    s = s.replace("    /** The first-run setup was finished (or skipped) once. */", """    /** Require Android biometrics or device credential to open PRIYA. */
+    var appLockEnabled: Boolean
+        get() = prefs.getBoolean("app_lock_enabled", false)
+        set(value) = prefs.edit().putBoolean("app_lock_enabled", value).apply()
+
+    /** The first-run setup was finished (or skipped) once. */""")
+write(rel, s)
+
+rel = "app/build.gradle.kts"
+s = read(rel)
+if "androidx.biometric:biometric" not in s:
+    s = s.replace("    implementation(libs.androidx.activity.compose)", '    implementation(libs.androidx.activity.compose)\n    implementation("androidx.biometric:biometric:1.1.0")')
+write(rel, s)
+
+rel = "app/src/main/java/app/shilex/android/MainActivity.kt"
+s = read(rel).replace("import androidx.activity.ComponentActivity", "import androidx.fragment.app.FragmentActivity")
+s = s.replace("class MainActivity : ComponentActivity()", "class MainActivity : FragmentActivity()")
+write(rel, s)
+
+rel = "app/src/main/AndroidManifest.xml"
+s = read(rel)
+if "FOREGROUND_SERVICE_MEDIA_PROJECTION" not in s:
+    s = s.replace('    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />', '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />')
+if ".media.ScreenRecorderService" not in s:
+    s = s.replace('        <service android:name=".wake.WakeWordService"', '        <service android:name=".media.ScreenRecorderService" android:exported="false" android:foregroundServiceType="mediaProjection" />\n        <service android:name=".wake.WakeWordService"')
+write(rel, s)
+
+write("app/src/main/java/app/shilex/android/ui/SecurityMediaSection.kt", """package app.shilex.android.ui
+
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.IBinder
+import android.provider.MediaStore
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import app.shilex.android.R
+import app.shilex.android.data.Settings
+
+@Composable
+fun AppLockGate(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val settings = remember { Settings(context) }
+    var enabled by remember { mutableStateOf(settings.appLockEnabled) }
+    var unlocked by remember { mutableStateOf(!enabled) }
+    val activity = context as? FragmentActivity
+    val callback = remember {
+        object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { unlocked = true }
+        }
+    }
+    val promptInfo = remember {
+        BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock PRIYA")
+            .setSubtitle("Verify with your enrolled face, fingerprint, or device PIN")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build()
+    }
+    DisposableEffect(settings) {
+        val listener = settings.watch {
+            enabled = settings.appLockEnabled
+            unlocked = !settings.appLockEnabled
+        }
+        onDispose { settings.unwatch(listener) }
+    }
+    if (!enabled || unlocked) content() else {
+        Column(Modifier.fillMaxWidth().padding(28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("PRIYA IS LOCKED", style = MaterialTheme.typography.headlineMedium)
+            Text("Android verifies your enrolled biometric or device credential. PRIYA never receives or stores biometric samples.")
+            Button(onClick = {
+                activity?.let {
+                    BiometricPrompt(it, ContextCompat.getMainExecutor(context), callback).authenticate(promptInfo)
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Unlock PRIYA") }
+        }
+    }
+}
+
+@Composable
+fun SecurityMediaSection() {
+    val context = LocalContext.current
+    val settings = remember { Settings(context) }
+    var appLock by remember { mutableStateOf(settings.appLockEnabled) }
+    var recording by remember { mutableStateOf(false) }
+    val capture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, ScreenRecorderService::class.java)
+                    .setAction(ScreenRecorderService.START)
+                    .putExtra(ScreenRecorderService.RESULT_CODE, result.resultCode)
+                    .putExtra(ScreenRecorderService.RESULT_DATA, data),
+            )
+            recording = true
+        }
+    }
+    Section("PRIYA App Lock") {
+        SwitchRow("Fingerprint / Face / device PIN lock", "Locks PRIYA itself using Android's enrolled security. It does not replace the phone's system lock screen.", appLock) { value ->
+            val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            if (!value || BiometricManager.from(context).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS) {
+                appLock = value
+                settings.appLockEnabled = value
+            } else android.widget.Toast.makeText(context, "Set up a secure screen lock or biometric in Android Settings first.", android.widget.Toast.LENGTH_LONG).show()
+        }
+        InfoRow("Voice lock", "Ordinary speech recognition is not secure speaker identity verification; PRIYA will not pretend it is biometric authentication.")
+    }
+    Section("PRIYA Screen Recorder") {
+        Text("Permission required each time. Uses a capped 720p/24fps profile with no microphone audio to reduce load. Saves to Movies/PRIYA and appears in Gallery.", style = MaterialTheme.typography.bodySmall)
+        Button(onClick = {
+            if (recording) {
+                context.startService(Intent(context, ScreenRecorderService::class.java).setAction(ScreenRecorderService.STOP))
+                recording = false
+            } else capture.launch(context.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (recording) "Stop recording" else "Start screen recording") }
+    }
+}
+
+class ScreenRecorderService : Service() {
+    private var projection: MediaProjection? = null
+    private var recorder: MediaRecorder? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var videoUri: android.net.Uri? = null
+    private var finishing = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP) { finishRecording(); stopSelf(); return START_NOT_STICKY }
+        if (intent?.action != START) return START_NOT_STICKY
+        val channel = "priya_screen_capture"
+        if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel, "PRIYA screen recorder", NotificationManager.IMPORTANCE_LOW))
+        val stop = PendingIntent.getService(this, 5, Intent(this, ScreenRecorderService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val notification = androidx.core.app.NotificationCompat.Builder(this, channel)
+            .setSmallIcon(R.drawable.ic_notification).setContentTitle("PRIYA is recording")
+            .setContentText("Saving to Movies/PRIYA").setOngoing(true).addAction(0, "Stop", stop).build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(705, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) else startForeground(705, notification)
+        val code = intent.getIntExtra(RESULT_CODE, Activity.RESULT_CANCELED)
+        val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(RESULT_DATA, Intent::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(RESULT_DATA) as? Intent
+        if (code != Activity.RESULT_OK || data == null) { stopSelf(); return START_NOT_STICKY }
+        runCatching { startCapture(code, data) }.onFailure { finishRecording(); stopSelf() }
+        return START_NOT_STICKY
+    }
+
+    private fun startCapture(code: Int, data: Intent) {
+        projection = getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data)
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+        val width = metrics.widthPixels.coerceAtMost(720).let { it - it % 2 }
+        val height = (metrics.heightPixels.toFloat() * width / metrics.widthPixels).toInt().let { it - it % 2 }
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, "PRIYA_" + System.currentTimeMillis() + ".mp4")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/PRIYA")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        videoUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: error("Cannot create video")
+        val fd = contentResolver.openFileDescriptor(videoUri!!, "w") ?: error("Cannot open video")
+        val media = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
+        recorder = media
+        media.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+        media.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        media.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+        media.setVideoSize(width, height)
+        media.setVideoFrameRate(24)
+        media.setVideoEncodingBitRate(2_500_000)
+        media.setOutputFile(fd.fileDescriptor)
+        media.prepare()
+        virtualDisplay = projection!!.createVirtualDisplay("PRIYA recorder", width, height, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, media.surface, null, null)
+        media.start()
+        projection?.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() { finishRecording(); stopSelf() }
+        }, android.os.Handler(mainLooper))
+    }
+
+    private fun finishRecording() {
+        if (finishing) return
+        finishing = true
+        runCatching { recorder?.stop() }
+        runCatching { recorder?.release() }
+        recorder = null
+        runCatching { virtualDisplay?.release() }
+        virtualDisplay = null
+        val oldProjection = projection
+        projection = null
+        runCatching { oldProjection?.stop() }
+        videoUri?.let { uri ->
+            runCatching { contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) }
+        }
+        videoUri = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    override fun onDestroy() { finishRecording(); super.onDestroy() }
+
+    companion object {
+        const val START = "app.shilex.android.record.START"
+        const val STOP = "app.shilex.android.record.STOP"
+        const val RESULT_CODE = "result_code"
+        const val RESULT_DATA = "result_data"
+    }
+}
+""")
+
+rel = "app/src/main/java/app/shilex/android/ui/SettingsScreen.kt"
+s = read(rel)
+if "SecurityMediaSection()" not in s:
+    s = s.replace("        VoiceControlSection()", "        SecurityMediaSection()\n\n        VoiceControlSection()")
+write(rel, s)
+
+rel = "app/src/main/java/app/shilex/android/ui/ShilexApp.kt"
+s = read(rel)
+if "AppLockGate {" not in s:
+    s = s.replace(
+        "        Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {\n            Content(assistant, state, localPhase, level, task, activity, onboarded, { onboarded = true }, tab) { tab = it }\n        }",
+        "        Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {\n            AppLockGate {\n                Content(assistant, state, localPhase, level, task, activity, onboarded, { onboarded = true }, tab) { tab = it }\n            }\n        }",
+    )
+write(rel, s)
+
+rel = "PRIYA_UPGRADE_NOTES.md"
+s = read(rel)
+if "PRIYA App Lock" not in s:
+    s += "\\n- Added opt-in PRIYA app lock through Android BiometricPrompt (enrolled fingerprint/face where supported, or device credential); no biometric samples are stored.\\n- Added user-consented MediaProjection recording, capped at 720p/24fps without microphone capture, saving to Movies/PRIYA. Android approval is required each session and performance depends on the phone.\\n"
+write(rel, s)
+
 print("Applied PRIYA wake-word and social-share features.")
